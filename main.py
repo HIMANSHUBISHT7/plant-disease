@@ -1,4 +1,6 @@
 # Library imports
+from pathlib import Path
+
 import numpy as np
 import streamlit as st
 import cv2
@@ -6,7 +8,7 @@ from keras.models import load_model
 import tensorflow as tf
 
 # Loading the Model
-model = load_model('C:/Users/Acer/OneDrive/Desktop/plant disease/plant_disease_model.h5')
+model = load_model(str(Path(__file__).with_name('plant_disease_model.h5')))
 
 
 
