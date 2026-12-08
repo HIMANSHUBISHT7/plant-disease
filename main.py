@@ -1,19 +1,9 @@
 # Library imports
-from pathlib import Path
-
+import cv2
 import numpy as np
 import streamlit as st
-import cv2
-from keras.models import load_model
-import tensorflow as tf
 
-# Loading the Model
-model = load_model(str(Path(__file__).with_name('plant_disease_model.h5')))
-
-
-
-# Name of Classes
-CLASS_NAMES = ('Tomato-Bacterial_spot', 'Potato-Early_blight', 'Corn-Common_rust')
+from classifier import classify
 
 # Setting Title of App
 st.title("Plant Disease Detection")
@@ -36,18 +26,7 @@ if submit:
             # Displaying the image
             st.image(opencv_image, channels="BGR", caption="Uploaded Leaf Image")
             
-            # Resizing the image
-            opencv_image = cv2.resize(opencv_image, (256, 256))
-            
-            # Convert image to 4 Dimension
-            opencv_image = np.expand_dims(opencv_image, axis=0)
-            
-            # Normalize the image for prediction
-            opencv_image = opencv_image / 255.0
-            
-            # Make Prediction
-            Y_pred = model.predict(opencv_image)
-            result = CLASS_NAMES[np.argmax(Y_pred)]
+            result = classify(opencv_image)
             
             # Display the result
             plant_name, disease_name = result.split('-')

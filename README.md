@@ -7,13 +7,14 @@ tomato bacterial spot, potato early blight, or corn common rust.
 `Plant_Disease_Detection.ipynb`; sample images are in `images/`.
 
 ## Run
+Needs **Python 3.11** (the pinned TensorFlow does not install on newer versions).
 ```bash
 pip install -r requirements.txt
 streamlit run main.py
 ```
+Test against the sample images with `pip install pytest && pytest`.
 
 ## Known limitations
 - Only three classes: any other leaf (or any other photo) is still labelled as one of them.
 - Accepts `.jpg` only.
-- Dependency versions are not pinned, so a newer TensorFlow may not load the saved model.
-- No tests.
+- The test covers only the three sample images, so it is not a measure of accuracy.
