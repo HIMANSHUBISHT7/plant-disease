@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plant leaf disease detector</title>
+<meta name="description" content="Pick a leaf photo and a small neural network names one of three diseases, in your browser.">
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: light dark; --bg: #f6f7fb; --surface: #fff; --ink: #0f172a; --muted: #475569; --line: #dfe3ec; --accent: #4338ca; --accent-ink: #fff; --accent-soft: #eef0ff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0b1020; --surface: #131a2e; --ink: #e8ecf6; --muted: #a3afc6; --line: #26304a; --accent: #9aa8ff; --accent-ink: #0b1020; --accent-soft: #1d2547; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 32px 16px 48px; }
+  .stripe { width: 80px; height: 6px; border-radius: 99px; background: linear-gradient(90deg, #0ea5e9, #6366f1, #f43f5e); }
+  h1 { margin: 16px 0 4px; font-size: clamp(1.7rem, 5vw, 2.3rem); line-height: 1.15; }
+  p { margin: 0; }
+  .muted { color: var(--muted); }
+  .card { margin-top: 20px; padding: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+  label { display: block; font-weight: 600; margin-bottom: 8px; }
+  input[type=file] { width: 100%; font: inherit; }
+  input[type=file]::file-selector-button { margin-right: 12px; padding: 9px 16px; font: inherit; font-weight: 600; background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 99px; cursor: pointer; }
+  .samples { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+  .samples button { display: grid; justify-items: center; gap: 4px; padding: 8px; font: inherit; font-size: .85rem; color: inherit; background: var(--accent-soft); border: 1px solid transparent; border-radius: 12px; cursor: pointer; }
+  .samples img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; }
+  button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  canvas { display: block; width: 100%; max-width: 280px; height: auto; margin: 0 auto 14px; border-radius: 12px; }
+  #verdict { font-size: 1.2rem; font-weight: 700; }
+  .row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-top: 10px; font-size: .92rem; }
+  progress { grid-column: 1 / -1; width: 100%; height: 8px; appearance: none; border: 0; border-radius: 99px; overflow: hidden; background: var(--accent-soft); }
+  progress::-webkit-progress-bar { background: var(--accent-soft); }
+  progress::-webkit-progress-value { background: var(--accent); }
+  progress::-moz-progress-bar { background: var(--accent); }
+  footer { margin-top: 32px; font-size: .9rem; }
+  footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <div class="stripe" aria-hidden="true"></div>
+  <h1>Plant leaf disease detector</h1>
+  <p class="muted">A small neural network that knows three things: corn common rust, potato early blight and tomato bacterial spot. It runs in your browser, so your photo never leaves your device.</p>
+
+  <div class="card">
+    <label for="file">Choose a photo of a single leaf</label>
+    <input type="file" id="file" accept="image/*" disabled>
+    <p class="muted" style="margin-top:14px">Or try a sample:</p>
+    <div class="samples">
+      <button type="button" data-sample="corn" disabled><img src="samples/corn.jpg" alt="">Corn leaf</button>
+      <button type="button" data-sample="potato" disabled><img src="samples/potato.jpg" alt="">Potato leaf</button>
+      <button type="button" data-sample="tomato" disabled><img src="samples/tomato.jpg" alt="">Tomato leaf</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <canvas id="preview" width="256" height="256" role="img" aria-label="The photo being checked" hidden></canvas>
+    <p id="verdict" role="status">Loading the model…</p>
+    <div id="bars"></div>
+  </div>
+
+  <p class="muted" style="margin-top:16px">Any other picture, even one that is not a leaf, still gets one of these three names. This is a student project, not advice for treating crops.</p>
+  <footer class="muted"><a href="https://github.com/HIMANSHUBISHT7/plant-disease">View the code</a></footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const NAMES = ['Corn: common rust', 'Potato: early blight', 'Tomato: bacterial spot'];
+const SIZE = 256;
+let layers, probabilities;
+
+// The same resize OpenCV does (bilinear, no smoothing), returned in BGR order and divided by 225 as in training.
+function prepare(rgba, width, height) {
+  const out = new Float32Array(SIZE * SIZE * 3);
+  const axis = (d, length) => {
+    let s = (d + 0.5) * length / SIZE - 0.5, a = Math.floor(s), f = s - a;
+    if (a < 0) { a = 0; f = 0; }
+    if (a >= length - 1) { a = length - 1; f = 0; }
+    return [a, Math.min(a + 1, length - 1), f];
+  };
+  for (let y = 0; y < SIZE; y++) {
+    const [y0, y1, fy] = axis(y, height);
+    for (let x = 0; x < SIZE; x++) {
+      const [x0, x1, fx] = axis(x, width);
+      for (let c = 0; c < 3; c++) {
+        const at = (px, py) => rgba[(py * width + px) * 4 + 2 - c];
+        const top = at(x0, y0) * (1 - fx) + at(x1, y0) * fx;
+        const bottom = at(x0, y1) * (1 - fx) + at(x1, y1) * fx;
+        out[(y * SIZE + x) * 3 + c] = Math.round(top * (1 - fy) + bottom * fy) / 225;
+      }
+    }
+  }
+  return out;
+}
+
+// 3x3 convolution with zero padding, then ReLU. Arrays are row, column, channel, as in Keras.
+function conv(input, size, inChannels, { kernel, bias }) {
+  const outChannels = bias.length;
+  const out = new Float32Array(size * size * outChannels);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const o = (y * size + x) * outChannels;
+      out.set(bias, o);
+      for (let i = 0; i < 3; i++) {
+        const yy = y + i - 1;
+        if (yy < 0 || yy >= size) continue;
+        for (let j = 0; j < 3; j++) {
+          const xx = x + j - 1;
+          if (xx < 0 || xx >= size) continue;
+          for (let c = 0; c < inChannels; c++) {
+            const value = input[(yy * size + xx) * inChannels + c];
+            const k = ((i * 3 + j) * inChannels + c) * outChannels;
+            for (let n = 0; n < outChannels; n++) out[o + n] += value * kernel[k + n];
+          }
+        }
+      }
+      for (let n = 0; n < outChannels; n++) if (out[o + n] < 0) out[o + n] = 0;
+    }
+  }
+  return out;
+}
+
+function pool(input, size, channels, p) {
+  const next = Math.floor((size - p) / p) + 1;
+  const out = new Float32Array(next * next * channels);
+  for (let y = 0; y < next; y++) {
+    for (let x = 0; x < next; x++) {
+      for (let c = 0; c < channels; c++) {
+        let max = -Infinity;
+        for (let i = 0; i < p; i++) {
+          for (let j = 0; j < p; j++) max = Math.max(max, input[((y * p + i) * size + x * p + j) * channels + c]);
+        }
+        out[(y * next + x) * channels + c] = max;
+      }
+    }
+  }
+  return out;
+}
+
+function dense(input, { kernel, bias }) {
+  const out = Float32Array.from(bias);
+  for (let i = 0; i < input.length; i++) {
+    for (let n = 0; n < out.length; n++) out[n] += input[i] * kernel[i * out.length + n];
+  }
+  return out;
+}
+
+// The notebook's network: conv 32, pool 3, conv 16, pool 2, dense 8, dense 3, softmax.
+function predict(image) {
+  let x = pool(conv(image, 256, 3, layers[0]), 256, 32, 3);
+  x = pool(conv(x, 85, 32, layers[1]), 85, 16, 2);
+  x = dense(x, layers[2]).map((v) => Math.max(v, 0));
+  const scores = dense(x, layers[3]);
+  const top = Math.max(...scores);
+  const exp = Array.from(scores, (v) => Math.exp(v - top));
+  const sum = exp.reduce((a, b) => a + b, 0);
+  return exp.map((v) => v / sum);
+}
+
+function showResult() {
+  const best = probabilities.indexOf(Math.max(...probabilities));
+  $('verdict').textContent = 'Looks like ' + NAMES[best].toLowerCase() +
+    (probabilities[best] < 0.8 ? ', but the model is unsure.' : '.');
+  $('bars').replaceChildren(...NAMES.map((name, i) => {
+    const row = Object.assign(document.createElement('div'), { className: 'row' });
+    const percent = (probabilities[i] * 100).toFixed(1) + '%';
+    const bar = Object.assign(document.createElement('progress'), { value: probabilities[i], max: 1 });
+    bar.setAttribute('aria-label', name);
+    row.append(Object.assign(document.createElement('span'), { textContent: name }),
+      Object.assign(document.createElement('span'), { textContent: percent }), bar);
+    return row;
+  }));
+}
+
+async function check(blob) {
+  probabilities = undefined;
+  $('bars').replaceChildren();
+  let bitmap;
+  try {
+    // no colour or alpha conversion, so the pixels match what the Python app reads
+    bitmap = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  } catch {
+    $('preview').hidden = true;
+    $('verdict').textContent = 'That file could not be read as a picture. Try a JPG or PNG.';
+    return;
+  }
+  const canvas = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(bitmap, 0, 0);
+  const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+  $('preview').getContext('2d').drawImage(bitmap, 0, 0, SIZE, SIZE);
+  $('preview').hidden = false;
+  $('verdict').textContent = 'Checking…';
+  await new Promise((done) => setTimeout(done, 30)); // let the page repaint before the heavy work
+  probabilities = predict(prepare(data, bitmap.width, bitmap.height));
+  showResult();
+}
+
+$('file').onchange = () => { if ($('file').files[0]) check($('file').files[0]); };
+for (const button of document.querySelectorAll('[data-sample]')) {
+  button.onclick = async () => {
+    $('file').value = '';
+    check(await (await fetch('samples/' + button.dataset.sample + '.jpg')).blob());
+  };
+}
+
+fetch('weights.bin')
+  .then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+  .then((buffer) => {
+    let offset = 0;
+    const take = (length) => new Float32Array(buffer, (offset += length * 4) - length * 4, length);
+    layers = [[864, 32], [4608, 16], [225792, 8], [24, 3]].map(([k, b]) => ({ kernel: take(k), bias: take(b) }));
+    for (const el of document.querySelectorAll('#file, [data-sample]')) el.disabled = false;
+    $('verdict').textContent = 'Choose a photo to check.';
+  })
+  .catch(() => { $('verdict').textContent = 'The model could not be loaded. Refresh to try again.'; });
+</script>
+</body>
+</html>
