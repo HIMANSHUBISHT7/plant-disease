@@ -1,35 +1,30 @@
-# Library imports
+"""Streamlit app: upload a leaf photo, get one of three diseases or "not sure". The logic is in classifier.py."""
+
 import cv2
 import numpy as np
 import streamlit as st
 
-from classifier import classify
+from classifier import CLASSES, THRESHOLD, classify
 
-# Setting Title of App
-st.title("Plant Disease Detection")
-st.markdown("Upload an image of the plant leaf")
+st.set_page_config(page_title="Plant disease detector", page_icon="🌿")
+st.title("Plant disease detector")
+st.write("Upload a photo of a single leaf. The model knows three diseases (corn common rust, potato early blight, "
+         "tomato bacterial spot) and says **not sure** when a photo does not clearly look like one of them.")
 
-# Uploading the plant image
-plant_image = st.file_uploader("Choose an image...", type="jpg")
-submit = st.button('Predict Disease')
-
-# On predict button click
-if submit:
-    if plant_image is not None:
-        # Convert the file to a numpy array
-        file_bytes = np.asarray(bytearray(plant_image.read()), dtype=np.uint8)
-        opencv_image = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
-        
-        if opencv_image is None:
-            st.error("Invalid image format. Please upload a valid JPG image.")
-        else:
-            # Displaying the image
-            st.image(opencv_image, channels="BGR", caption="Uploaded Leaf Image")
-            
-            result = classify(opencv_image)
-            
-            # Display the result
-            plant_name, disease_name = result.split('-')
-            st.title(f"This is a {plant_name} leaf with {disease_name}.")
+upload = st.file_uploader("Choose a photo", type=["jpg", "jpeg", "png"])
+if upload is not None:
+    image = cv2.imdecode(np.frombuffer(upload.read(), np.uint8), cv2.IMREAD_COLOR)
+    if image is None:
+        st.error("That file could not be read as a picture. Try a JPG or PNG.")
     else:
-        st.error("Please upload an image to predict.")
+        st.image(image, channels="BGR", caption="Your photo", width=320)
+        name, probs = classify(image)
+        if name:
+            st.success(f"Looks like **{name.lower()}** ({probs.max():.0%} sure).")
+        else:
+            st.warning("**Not sure.** This does not clearly look like one of the three diseases. It may be a healthy "
+                       "leaf, another disease, or not a leaf at all.")
+        for label, p in zip(CLASSES, probs):
+            st.progress(float(p), text=f"{label}: {p:.1%}")
+st.caption(f"Trained on lab photos, so photos taken in a field are harder: see MODEL_CARD.md for measured accuracy. "
+           f"It answers only above {THRESHOLD:.0%} confidence. A student project, not advice for treating crops.")

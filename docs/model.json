@@ -1,0 +1,22 @@
+{
+ "classes": [
+  "Corn: common rust",
+  "Potato: early blight",
+  "Tomato: bacterial spot",
+  "Other"
+ ],
+ "other": 3,
+ "size": 256,
+ "conv": [
+  [
+   32,
+   3
+  ],
+  [
+   16,
+   2
+  ]
+ ],
+ "hidden": 16,
+ "threshold": 0.595
+}

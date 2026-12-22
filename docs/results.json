@@ -1,0 +1,32 @@
+{
+ "rows": [
+  {
+   "photos": "Lab photos of the three diseases",
+   "n": 817,
+   "answers": 0.958,
+   "right_when_answers": 1.0
+  },
+  {
+   "photos": "Field photos of the three diseases",
+   "n": 339,
+   "answers": 0.304,
+   "right_when_answers": 0.379
+  },
+  {
+   "photos": "Lab photos of other leaves (right answer: not sure)",
+   "n": 552,
+   "names_a_disease": 0.076
+  },
+  {
+   "photos": "Field photos of other leaves (right answer: not sure)",
+   "n": 985,
+   "names_a_disease": 0.274
+  },
+  {
+   "photos": "Field photos of other plants (right answer: not sure)",
+   "n": 1234,
+   "names_a_disease": 0.16
+  }
+ ],
+ "threshold": 0.595
+}
